@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@fhevm/solidity": "^0.14.9"
+  }
+}

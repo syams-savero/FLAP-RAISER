@@ -3,3 +3,4 @@ roadmap.md
 cache/
 out/
 .commandcode/
+node_modules/

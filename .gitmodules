@@ -7,3 +7,9 @@
 [submodule "lib/solady"]
 	path = lib/solady
 	url = https://github.com/vectorized/solady
+[submodule "lib/encrypted-types"]
+	path = lib/encrypted-types
+	url = https://github.com/confidential-token-association/encrypted-types
+[submodule "lib/fhevm-forge"]
+	path = lib/fhevm-forge
+	url = https://github.com/zama-ai/fhevm-forge
