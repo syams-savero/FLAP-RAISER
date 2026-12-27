@@ -4,3 +4,4 @@ encrypted-types/=lib/encrypted-types/
 @fhevm/forge/=lib/fhevm-forge/src/
 @openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/
 @openzeppelin/confidential-contracts/=lib/openzeppelin-confidential-contracts/contracts/
+@openzeppelin-contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/contracts/

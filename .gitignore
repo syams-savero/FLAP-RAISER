@@ -4,3 +4,5 @@ cache/
 out/
 .commandcode/
 node_modules/
+.env
+broadcast/
