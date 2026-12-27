@@ -80,6 +80,30 @@ Conclusion: on BSC Testnet, `Portal.newLauncher` succeeded even though the facto
 
 - [x] Deploy minimal LauncherFactory to BSC Testnet and call `Portal.newLauncher`.
 - [x] Confirm whether factory enablement is required on BSC Testnet.
-- [ ] Continue Spike B (cUSDCMock contribution + ACL).
+- [ ] Continue Spike B (local mock pass; real cUSDCMock testnet check pending).
 - [ ] Continue Spike C (public decrypt + settlement + replay).
 - [ ] Continue Spike D (Flap launch + wrapper compatibility).
+
+## Phase 2 — Spike B (local FHEVM mock)
+
+Implemented:
+- `src/spike/SpikeContribution.sol`
+  - `onConfidentialTransferReceived` only accepts the configured token.
+  - Adds encrypted amount to per-user contribution and encrypted `totalRaised`.
+  - Grants `FHE.allowThis` and user-specific `FHE.allow`.
+- `test/mocks/MockConfidentialToken.sol` for local ERC-7984 testing.
+- `test/SpikeB.t.sol`:
+  - Alice contributes 40 + 10, Bob contributes 60.
+  - Alice decrypts own contribution = 50; Bob decrypts own = 60.
+  - Encrypted total = 110 (verified in test stack).
+  - Non-token callback caller reverts with `OnlyToken`.
+
+### Verification
+
+```bash
+forge test --match-contract SpikeBTest -vv
+```
+
+Result: 2 tests passed.
+
+Note: local mock test proves callback + ACL + FHE accounting. Real `cUSDCMock`/`USDCMock` BSC Testnet flow remains to be tested with the deployer wallet.
