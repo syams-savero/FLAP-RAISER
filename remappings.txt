@@ -2,3 +2,5 @@ forge-std/=lib/forge-std/src/
 encrypted-types/=lib/encrypted-types/
 @fhevm/solidity/=node_modules/@fhevm/solidity/
 @fhevm/forge/=lib/fhevm-forge/src/
+@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/
+@openzeppelin/confidential-contracts/=lib/openzeppelin-confidential-contracts/contracts/
