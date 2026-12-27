@@ -81,7 +81,7 @@ Conclusion: on BSC Testnet, `Portal.newLauncher` succeeded even though the facto
 - [x] Deploy minimal LauncherFactory to BSC Testnet and call `Portal.newLauncher`.
 - [x] Confirm whether factory enablement is required on BSC Testnet.
 - [ ] Continue Spike B (local mock pass; real cUSDCMock testnet check pending).
-- [ ] Continue Spike C (public decrypt + settlement + replay).
+- [x] Continue Spike C (local mock pass; testnet pending).
 - [ ] Continue Spike D (Flap launch + wrapper compatibility).
 
 ## Phase 2 — Spike B (local FHEVM mock)
@@ -107,3 +107,36 @@ forge test --match-contract SpikeBTest -vv
 Result: 2 tests passed.
 
 Note: local mock test proves callback + ACL + FHE accounting. Real `cUSDCMock`/`USDCMock` BSC Testnet flow remains to be tested with the deployer wallet.
+
+## Phase 2 — Spike C (local FHEVM mock)
+
+Implemented:
+- `src/spike/SpikeContribution.sol`
+  - Added `deadline`, `settlementRequested`, `settled`, `clearedTotal`.
+  - `requestSettlement()` only after deadline, only once, calls `FHE.makePubliclyDecryptable(_totalRaised)`.
+  - `finalizeSettlement(clearTotal, decryptionProof)` verifies with `FHE.checkSignatures` and stores total.
+  - Replay protection via `settled`.
+- `test/SpikeB.t.sol` updated for new constructor (deadline).
+- `test/SpikeC.t.sol`:
+  - request before deadline reverts `SettlementTooEarly`.
+  - request marks requested.
+  - request only once.
+  - finalize verifies proof and stores total (110).
+  - finalize replay reverts `AlreadySettled`.
+  - finalize before request reverts `NotRequested`.
+  - invalid proof / wrong total reverts.
+  - empty total (zero handle initialized) settles to 0.
+  - individual contribution remains non-publicly-decryptable before and after settlement.
+  - single-contributor handle aliasing between contribution and total was caught and fixed by separating FHE add operand order; covered by ACL privacy test.
+
+### Verification
+
+```bash
+forge build
+forge test --match-contract SpikeBTest -vv
+forge test --match-contract SpikeCTest -vv
+```
+
+Result: compile success; SpikeBTest 2 passed; SpikeCTest 9 passed.
+
+Note: local mock test proves public decryption + settlement + replay protection. Real `cUSDCMock` BSC Testnet flow remains for walking skeleton/testnet E2E. Unwrap two-stage deferred to Phase 3/testnet.

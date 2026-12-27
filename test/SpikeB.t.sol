@@ -16,7 +16,7 @@ contract SpikeBTest is TestFhevm {
     function setUp() public override {
         super.setUp();
         token = new MockConfidentialToken();
-        receiver = new SpikeContribution(address(token));
+        receiver = new SpikeContribution(address(token), uint64(block.timestamp + 1 days));
 
         alice = vm.createWallet("alice").addr;
         bob = vm.createWallet("bob").addr;
