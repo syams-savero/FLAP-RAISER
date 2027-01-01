@@ -10,6 +10,8 @@ import {LaunchExtensionHelper} from "src/flap/LaunchExtensionHelper.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 import {LauncherDescription} from "src/flap/LauncherHelper.sol";
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
+import {IERC7984ERC20Wrapper} from "@openzeppelin/confidential-contracts/interfaces/IERC7984ERC20Wrapper.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
@@ -46,6 +48,11 @@ contract FlapraiserLauncher is LauncherBase, Initializable, IStrategy, IERC7984R
     bool public settlementRequested;
     bool public settled;
     uint64 public clearedTotal;
+
+    address public usdcToken;
+    bytes32 public unwrapRequestId;
+    bool public unwrapRequested;
+    bool public unwrapFinalized;
 
     uint256 public saleDeadline;
 
@@ -94,6 +101,7 @@ contract FlapraiserLauncher is LauncherBase, Initializable, IStrategy, IERC7984R
         launchSalt = c.salt;
         _config = c;
         saleDeadline = block.timestamp + c.saleDuration;
+        usdcToken = IERC7984ERC20Wrapper(c.confidentialToken).underlying();
 
         _totalRaised = FHE.asEuint64(0);
         FHE.allowThis(_totalRaised);
@@ -191,12 +199,43 @@ contract FlapraiserLauncher is LauncherBase, Initializable, IStrategy, IERC7984R
         emit SettlementFinalized(clearTotal);
     }
 
-    // Launch
-    function launch() external {
-        if (launched) revert AlreadyLaunched();
+    function requestUnwrap() external {
         if (!settled) revert NotRequested();
         if (clearedTotal < _config.minRaise) revert TargetNotMet();
+        if (unwrapRequested) revert AlreadyRequested();
+
+        unwrapRequested = true;
+        unwrapRequestId = IERC7984ERC20Wrapper(_config.confidentialToken).unwrap(
+            address(this),
+            address(this),
+            FHE.toExternal(_totalRaised),
+            ""
+        );
+    }
+
+    function finalizeUnwrap(uint64 clearAmount, bytes calldata decryptionProof) external {
+        if (!unwrapRequested) revert NotRequested();
+        if (unwrapFinalized) revert AlreadySettled();
+
+        IERC7984ERC20Wrapper(_config.confidentialToken).finalizeUnwrap(
+            unwrapRequestId,
+            clearAmount,
+            decryptionProof
+        );
+        unwrapFinalized = true;
+    }
+
+    // Launch
+    function launch() external {
+        if (!settled) revert NotRequested();
+        if (!unwrapFinalized) revert NotRequested();
+        if (clearedTotal < _config.minRaise) revert TargetNotMet();
+        if (launched) revert AlreadyLaunched();
         if (launching) revert LaunchInProgress();
+
+        if (IERC20(usdcToken).balanceOf(address(this)) < clearedTotal) revert TargetNotMet();
+
+        IERC20(usdcToken).approve(_config.swapper, clearedTotal);
 
         uint256 bnbOut;
         if (_config.swapper != address(0)) {
@@ -276,8 +315,9 @@ contract FlapraiserLauncher is LauncherBase, Initializable, IStrategy, IERC7984R
     }
 
     receive() external payable {}
+    fallback() external payable {}
 }
 
 interface ISwapper {
-    function swap(uint64 amount) external returns (uint256);
+    function swap(uint256 amount) external returns (uint256);
 }

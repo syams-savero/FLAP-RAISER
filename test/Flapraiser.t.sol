@@ -3,13 +3,15 @@ pragma solidity ^0.8.27;
 
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {FHE, externalEuint64, euint64} from "@fhevm/solidity/lib/FHE.sol";
-import {MockConfidentialToken} from "./mocks/MockConfidentialToken.sol";
+import {IERC7984ERC20Wrapper} from "@openzeppelin/confidential-contracts/interfaces/IERC7984ERC20Wrapper.sol";
+import {MockConfidentialWrapper} from "./mocks/MockConfidentialWrapper.sol";
 import {FlapraiserFactory} from "../src/FlapraiserFactory.sol";
 import {FlapraiserLauncher, LaunchConfig} from "../src/FlapraiserLauncher.sol";
 import {IPortalTypes, IPortal} from "src/flap/IPortal.sol";
 import {Distribution} from "src/flap/Distribution.sol";
 import {IStrategy} from "src/flap/IStrategy.sol";
 import {LauncherRecord} from "src/flap/ILauncher.sol";
+import {FlapraiserSwapper} from "../src/FlapraiserSwapper.sol";
 
 contract MockERC20 {
     string public name;
@@ -44,16 +46,6 @@ contract MockERC20 {
         balanceOf[from] -= amount;
         balanceOf[to] += amount;
         return true;
-    }
-}
-
-contract MockSwapper {
-    receive() external payable {}
-
-    function swap(uint64 amount) external returns (uint256) {
-        uint256 out = amount;
-        payable(msg.sender).transfer(out);
-        return out;
     }
 }
 
@@ -98,9 +90,10 @@ interface IFactory {
 
 contract FlapraiserTest is TestFhevm {
     MockPortal internal portal;
-    MockSwapper internal swapper;
+    FlapraiserSwapper internal swapper;
     FlapraiserFactory internal factory;
-    MockConfidentialToken internal ctoken;
+    MockERC20 internal usdc;
+    MockConfidentialWrapper internal ctoken;
 
     address internal alice;
     address internal bob;
@@ -108,11 +101,13 @@ contract FlapraiserTest is TestFhevm {
     function setUp() public override {
         super.setUp();
         portal = new MockPortal();
-        swapper = new MockSwapper();
-        vm.deal(address(swapper), 1 ether);
+        usdc = new MockERC20("USDC", "USDC");
+        swapper = new FlapraiserSwapper(address(usdc), 1e16);
+        vm.deal(address(swapper), 10 ether);
 
         factory = new FlapraiserFactory(address(portal), address(this));
-        ctoken = new MockConfidentialToken();
+        ctoken = new MockConfidentialWrapper(address(usdc));
+        usdc.mint(address(ctoken), 1000);
 
         alice = vm.createWallet("alice").addr;
         bob = vm.createWallet("bob").addr;
@@ -155,6 +150,19 @@ contract FlapraiserTest is TestFhevm {
         ctoken.confidentialTransferAndCall(address(launcher), encryptedAmount, inputProof, "");
     }
 
+    function _settle(FlapraiserLauncher launcher) internal {
+        _mint(alice, 50);
+        _mint(bob, 60);
+        _contributeTo(launcher, alice, 40);
+        _contributeTo(launcher, alice, 10);
+        _contributeTo(launcher, bob, 60);
+
+        vm.warp(block.timestamp + 1 days);
+        launcher.requestSettlement();
+        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(launcher.totalRaised());
+        launcher.finalizeSettlement(clear, proof);
+    }
+
     function test_createLauncherAndContribute() public {
         FlapraiserLauncher launcher = _createLauncher();
         _mint(alice, 50);
@@ -170,23 +178,22 @@ contract FlapraiserTest is TestFhevm {
 
     function test_settlementAndLaunchSuccess() public {
         FlapraiserLauncher launcher = _createLauncher();
-        _mint(alice, 50);
-        _mint(bob, 60);
-        _contributeTo(launcher, alice, 40);
-        _contributeTo(launcher, alice, 10);
-        _contributeTo(launcher, bob, 60);
+        _settle(launcher);
 
-        vm.warp(block.timestamp + 1 days);
-        launcher.requestSettlement();
-        assertTrue(launcher.settlementRequested());
+        launcher.requestUnwrap();
+        euint64 unwrapHandle = IERC7984ERC20Wrapper(address(ctoken)).unwrapAmount(launcher.unwrapRequestId());
+        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(unwrapHandle);
+        launcher.finalizeUnwrap(clear, proof);
 
-        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(launcher.totalRaised());
-        assertEq(clear, 110);
-        launcher.finalizeSettlement(clear, proof);
-        assertTrue(launcher.settled());
+        uint256 swapperUsdcBefore = usdc.balanceOf(address(swapper));
+        vm.deal(address(launcher), 10 ether);
 
         launcher.launch();
+
         assertTrue(launcher.launched());
+        assertTrue(launcher.token() != address(0));
+        assertTrue(launcher.pool() != address(0));
+        assertTrue(usdc.balanceOf(address(swapper)) > swapperUsdcBefore);
     }
 
     function test_settlementReplayReverts() public {
@@ -214,7 +221,7 @@ contract FlapraiserTest is TestFhevm {
         launcher.finalizeSettlement(clear, proof);
 
         vm.expectRevert(FlapraiserLauncher.TargetNotMet.selector);
-        launcher.launch();
+        launcher.requestUnwrap();
     }
 
     function test_requestSettlementBeforeDeadlineReverts() public {
@@ -249,43 +256,7 @@ contract FlapraiserTest is TestFhevm {
         _mint(alice, 50);
         _contributeTo(launcher, alice, 40);
 
-        assertTrue(
-            launcher.contributionHandle(alice) != launcher.totalRaisedHandle()
-        );
-    }
-
-    function test_initializeDistributionOnlyPortal() public {
-        FlapraiserLauncher launcher = _createLauncher();
-        _mint(alice, 50);
-        _contributeTo(launcher, alice, 40);
-
-        vm.warp(block.timestamp + 1 days);
-        launcher.requestSettlement();
-        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(launcher.totalRaised());
-        launcher.finalizeSettlement(clear, proof);
-
-        // swapper returns BNB; launch to enter launching? initializeDistribution only during launch.
-        // Direct call must revert.
-        vm.expectRevert();
-        launcher.initializeDistribution(address(0x1234), 1, "", bytes32(0));
-    }
-
-    function test_launchedTokenAndPool() public {
-        FlapraiserLauncher launcher = _createLauncher();
-        _mint(alice, 50);
-        _mint(bob, 60);
-        _contributeTo(launcher, alice, 40);
-        _contributeTo(launcher, alice, 10);
-        _contributeTo(launcher, bob, 60);
-
-        vm.warp(block.timestamp + 1 days);
-        launcher.requestSettlement();
-        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(launcher.totalRaised());
-        launcher.finalizeSettlement(clear, proof);
-
-        launcher.launch();
-        assertTrue(launcher.launched());
-        assertTrue(launcher.token() != address(0));
+        assertTrue(launcher.contributionHandle(alice) != launcher.totalRaisedHandle());
     }
 
     function test_contributionStaysPrivateAfterSettlement() public {
@@ -300,5 +271,45 @@ contract FlapraiserTest is TestFhevm {
 
         assertTrue(launcher.isTotalRaisedPubliclyDecryptable());
         assertFalse(launcher.isContributionPubliclyDecryptable(alice));
+    }
+
+    function test_requestUnwrapBeforeSettledReverts() public {
+        FlapraiserLauncher launcher = _createLauncher();
+        _mint(alice, 50);
+        _contributeTo(launcher, alice, 40);
+
+        vm.expectRevert(FlapraiserLauncher.NotRequested.selector);
+        launcher.requestUnwrap();
+    }
+
+    function test_requestUnwrapOnlyOnce() public {
+        FlapraiserLauncher launcher = _createLauncher();
+        _settle(launcher);
+
+        launcher.requestUnwrap();
+        vm.expectRevert(FlapraiserLauncher.AlreadyRequested.selector);
+        launcher.requestUnwrap();
+    }
+
+    function test_launchBeforeUnwrapFinalizedReverts() public {
+        FlapraiserLauncher launcher = _createLauncher();
+        _settle(launcher);
+
+        vm.expectRevert(FlapraiserLauncher.NotRequested.selector);
+        launcher.launch();
+    }
+
+    function test_initializeDistributionOnlyPortal() public {
+        FlapraiserLauncher launcher = _createLauncher();
+        _mint(alice, 50);
+        _contributeTo(launcher, alice, 40);
+
+        vm.warp(block.timestamp + 1 days);
+        launcher.requestSettlement();
+        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(launcher.totalRaised());
+        launcher.finalizeSettlement(clear, proof);
+
+        vm.expectRevert();
+        launcher.initializeDistribution(address(0x1234), 1, "", bytes32(0));
     }
 }

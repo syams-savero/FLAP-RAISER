@@ -144,7 +144,7 @@ Result: compile success; SpikeBTest 2 passed; SpikeCTest 9 passed.
 Implemented:
 - `src/FlapraiserFactory.sol` (beacon factory, schema).
 - `src/FlapraiserLauncher.sol` (confidential contributions, settlement, launch branch).
-- `test/Flapraiser.t.sol` (10 tests pass).
+- `test/Flapraiser.t.sol` (12 tests pass).
 - `script/DeployFlapraiser.s.sol`.
 
 ### Verification
@@ -154,6 +154,6 @@ forge build
 forge test --match-contract FlapraiserTest -vv
 ```
 
-Result: compile success; FlapraiserTest 10 passed.
+Result: compile success; FlapraiserTest 12 passed.
 
-Note: local mock proves contribution + settlement + launch branch. MockSwapper mints BNB locally; no real cUSDC unwrap/swap. Testnet E2E and real Portal launch pending. Do not treat as working testnet prototype.
+Note: local mock now includes cUSDC unwrap (wrapper) + swapper (transferFrom USDC, send BNB). Still mock swapper with fixed rate; testnet E2E and real Portal launch pending. Do not treat as working testnet prototype.
