@@ -139,4 +139,21 @@ forge test --match-contract SpikeCTest -vv
 
 Result: compile success; SpikeBTest 2 passed; SpikeCTest 9 passed.
 
-Note: local mock test proves public decryption + settlement + replay protection. Real `cUSDCMock` BSC Testnet flow remains for walking skeleton/testnet E2E. Unwrap two-stage deferred to Phase 3/testnet.
+## Phase 3 — Walking Skeleton (local FHEVM mock)
+
+Implemented:
+- `src/FlapraiserFactory.sol` (beacon factory, schema).
+- `src/FlapraiserLauncher.sol` (confidential contributions, settlement, launch branch).
+- `test/Flapraiser.t.sol` (10 tests pass).
+- `script/DeployFlapraiser.s.sol`.
+
+### Verification
+
+```bash
+forge build
+forge test --match-contract FlapraiserTest -vv
+```
+
+Result: compile success; FlapraiserTest 10 passed.
+
+Note: local mock proves contribution + settlement + launch branch. MockSwapper mints BNB locally; no real cUSDC unwrap/swap. Testnet E2E and real Portal launch pending. Do not treat as working testnet prototype.
